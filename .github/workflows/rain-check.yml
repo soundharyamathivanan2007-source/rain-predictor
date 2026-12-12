@@ -1,0 +1,27 @@
+name: Rain Check
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+jobs:
+  check-rain:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Weather and Notify
+        run: |
+          python3 -c "
+          import requests, json
+          cities = {'Salem': (11.6643, 78.1460), 'Chennai': (13.0827, 80.2707)}
+          lat, lon = cities['Salem']
+          url = f'https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&hourly=precipitation_probability&timezone=Asia%2FKolkata'
+          data = requests.get(url).json()
+          prob = data['hourly']['precipitation_probability'][0]
+          print(f'Rain Chance: {prob}%')
+          if prob > 50:
+              requests.post('https://ntfy.sh/rain-predictor-sounduu', data=f'🌧️ Salem la Mazhai Varudhu! {prob}% chance! Kudai eduthutu po!'.encode('utf-8'), headers={'Title': '🌧️ Mazhai Varudhu!'})
+              print('Notification Sent!')
+          else:
+              print('No Rain, No Notification')
+          "
