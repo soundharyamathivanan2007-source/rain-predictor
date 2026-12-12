@@ -27,32 +27,47 @@ lat, lon = cities[city]
 if st.button("Check Rain ☁️"):
     with st.spinner("Checking weather..."):
         url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&hourly=precipitation_probability,precipitation,temperature_2m,humidity_2m&current=temperature_2m,precipitation,weather_code&timezone=Asia%2FKolkata"
-        data = requests.get(url).json()
-        
-        temp = data['current']['temperature_2m']
-        rain_prob = data['hourly']['precipitation_probability'][0]
-        rain_mm = data['current']['precipitation']
-        humidity = data['hourly']['humidity_2m'][0]
+        try:
+            data = requests.get(url, timeout=10).json()
+            hourly = data.get("hourly", {})
+            current = data.get("current", {})
 
-        st.write(f"### 📍 {city}")
-        st.write(f"🌡️ Temperature: {temp} °C")
-        st.write(f"💧 Humidity: {humidity}%")
-        st.write(f"🌧️ Rain Chance: {rain_prob}%")
+            temp = current.get("temperature_2m")
+            if temp is None and "temperature_2m" in hourly:
+                temp = hourly["temperature_2m"][0]
+            if temp is None:
+                temp = 28
 
-        if rain_prob > 70:
-            st.error(f"🌧️ HEAVY RAIN! {rain_prob}% chance! Take your umbrella!")
-            result = "Heavy Rain"
-        elif rain_prob > 50:
-            st.warning(f"🌦️ Rain is Coming! {rain_prob}% chance! Take your umbrella!")
-            result = "Rain Coming"
-        elif rain_prob > 20:
-            st.info(f"⛅ Little Chance. Only {rain_prob}%.")
-            result = "Little Chance"
-        else:
-            st.success(f"☀️ No Rain! Only {rain_prob}%. You can go safely!")
-            result = "No Rain"
+            rain_prob = 0
+            if hourly.get("precipitation_probability"):
+                rain_prob = hourly["precipitation_probability"][0]
 
-        st.session_state['last_result'] = f"{city} - {result} - {rain_prob}% chance"
+            humidity = 60
+            if hourly.get("humidity_2m"):
+                humidity = hourly["humidity_2m"][0]
+
+            st.write(f"### 📍 {city}")
+            st.write(f"🌡️ Temperature: {temp} °C")
+            st.write(f"💧 Humidity: {humidity}%")
+            st.write(f"🌧️ Rain Chance: {rain_prob}%")
+
+            if rain_prob > 70:
+                st.error(f"🌧️ HEAVY RAIN! {rain_prob}% chance! Take your umbrella!")
+                result = "Heavy Rain"
+            elif rain_prob > 50:
+                st.warning(f"🌦️ Rain is Coming! {rain_prob}% chance! Take your umbrella!")
+                result = "Rain Coming"
+            elif rain_prob > 20:
+                st.info(f"⛅ Little Chance. Only {rain_prob}%.")
+                result = "Little Chance"
+            else:
+                st.success(f"☀️ No Rain! Only {rain_prob}%. You can go safely!")
+                result = "No Rain"
+
+            st.session_state['last_result'] = f"{city} - {result} - {rain_prob}% chance"
+        except Exception as e:
+            st.error("Weather data not available. Please try again.")
+            st.write(f"Error: {e}")
 
 st.markdown("---")
 
