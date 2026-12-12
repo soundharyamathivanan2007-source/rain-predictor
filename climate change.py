@@ -1,115 +1,92 @@
 import streamlit as st
 import requests
-import pandas as pd
-import plotly.express as px
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import accuracy_score
+import streamlit.components.v1 as components
 
-# Page Setup
-st.set_page_config(page_title="Rain Predictor Prototype", page_icon="🌧️", layout="wide")
-st.title("🌧️ Rain Prediction System - Prototype")
-st.write("Predicts Tomorrow's Rain using **Previous Year Data + Today's Climate**")
+st.set_page_config(page_title="Rain Predictor", page_icon="🌧️")
 
-# Sidebar - Location Selection
-st.sidebar.header("📍 Select Location")
-location_option = st.sidebar.selectbox(
-    "Choose City:",
-    ["Salem", "Chennai", "Coimbatore", "Madurai", "Trichy", "Erode", "Other"]
-)
-if location_option == "Other":
-    city = st.sidebar.text_input("Enter City Name:", "Salem")
-else:
-    city = location_option
+st.title("🌧️ Rain Predictor")
+st.write("Select your city to check rain forecast.")
 
-st.sidebar.info(f"Selected City: **{city}**")
+# City Options - For All Cities
+cities = {
+    "Salem": (11.6643, 78.1460),
+    "Chennai": (13.0827, 80.2707),
+    "Coimbatore": (11.0168, 76.9558),
+    "Madurai": (9.9252, 78.1198),
+    "Trichy": (10.7905, 78.7047),
+    "Erode": (11.3410, 77.7172),
+    "Namakkal": (11.2189, 78.1674),
+    "Dharmapuri": (12.1278, 78.1574),
+    "Krishnagiri": (12.5186, 78.2137),
+    "Bangalore": (12.9716, 77.5946)
+}
 
-# Functions
-def get_coordinates(city_name):
-    url = f"https://geocoding-api.open-meteo.com/v1/search?name={city_name}&count=1&language=en&format=json"
-    res = requests.get(url).json()
-    if 'results' not in res:
-        return None, None
-    return res['results'][0]['latitude'], res['results'][0]['longitude']
+city = st.selectbox("Select Your City:", list(cities.keys()))
+lat, lon = cities[city]
 
-def get_historical_data(lat, lon):
-    url = f"https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&start_date=2025-01-01&end_date=2026-12-10&daily=temperature_2m_max,precipitation_sum,relative_humidity_2m_mean,pressure_msl_mean,wind_speed_10m_max&timezone=Asia%2FKolkata"
-    data = requests.get(url).json()
-    df = pd.DataFrame({
-        'date': pd.to_datetime(data['daily']['time']),
-        'temp': data['daily']['temperature_2m_max'],
-        'humidity': data['daily']['relative_humidity_2m_mean'],
-        'pressure': data['daily']['pressure_msl_mean'],
-        'wind_speed': data['daily']['wind_speed_10m_max'],
-        'rain_mm': data['daily']['precipitation_sum']
-    })
-    df['tomorrow_rain'] = (df['rain_mm'].shift(-1) > 0).astype(int)
-    df['prev_year_rain'] = (df['rain_mm'].shift(365) > 0).astype(int)
-    df = df.dropna()
-    return df
+if st.button("Check Rain ☁️"):
+    with st.spinner("Checking weather..."):
+        url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&hourly=precipitation_probability,precipitation,temperature_2m,humidity_2m&current=temperature_2m,precipitation,weather_code&timezone=Asia%2FKolkata"
+        data = requests.get(url).json()
+        
+        temp = data['current']['temperature_2m']
+        rain_prob = data['hourly']['precipitation_probability'][0]
+        rain_mm = data['current']['precipitation']
+        humidity = data['hourly']['humidity_2m'][0]
 
-def get_today_weather(lat, lon):
-    url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,relative_humidity_2m,pressure_msl,wind_speed_10m,precipitation&timezone=Asia%2FKolkata"
-    data = requests.get(url).json()
-    return data['current']
+        st.write(f"### 📍 {city}")
+        st.write(f"🌡️ Temperature: {temp} °C")
+        st.write(f"💧 Humidity: {humidity}%")
+        st.write(f"🌧️ Rain Chance: {rain_prob}%")
 
-# Main Button
-if st.button("🔮 PREDICT TOMORROW'S RAIN", use_container_width=True):
-    with st.spinner(f"Collecting Data for {city}..."):
-        lat, lon = get_coordinates(city)
-        if lat is None:
-            st.error("City Not Found!")
+        if rain_prob > 70:
+            st.error(f"🌧️ HEAVY RAIN! {rain_prob}% chance! Take your umbrella!")
+            result = "Heavy Rain"
+        elif rain_prob > 50:
+            st.warning(f"🌦️ Rain is Coming! {rain_prob}% chance! Take your umbrella!")
+            result = "Rain Coming"
+        elif rain_prob > 20:
+            st.info(f"⛅ Little Chance. Only {rain_prob}%.")
+            result = "Little Chance"
         else:
-            df = get_historical_data(lat, lon)
-            today = get_today_weather(lat, lon)
+            st.success(f"☀️ No Rain! Only {rain_prob}%. You can go safely!")
+            result = "No Rain"
 
-            # Train Model
-            X = df[['temp', 'humidity', 'pressure', 'wind_speed', 'prev_year_rain']]
-            y = df['tomorrow_rain']
-            X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
-            model = RandomForestClassifier(n_estimators=100, random_state=42)
-            model.fit(X_train, y_train)
-            acc = accuracy_score(y_test, model.predict(X_test)) * 100
+        st.session_state['last_result'] = f"{city} - {result} - {rain_prob}% chance"
 
-            # Previous Year Same Day
-            prev_year_row = df[df['date'] == '2025-12-11']
-            prev_rain_val = int(prev_year_row.iloc[0]['rain_mm'] > 0) if len(prev_year_row) > 0 else 0
-            prev_rain_mm = float(prev_year_row.iloc[0]['rain_mm']) if len(prev_year_row) > 0 else 0
+st.markdown("---")
 
-            # Predict
-            input_data = [[today['temperature_2m'], today['relative_humidity_2m'], today['pressure_msl'], today['wind_speed_10m'], prev_rain_val]]
-            pred = model.predict(input_data)[0]
-            prob = model.predict_proba(input_data)[0][1] * 100
+# --- FREE NOTIFICATION SECTION ---
+st.markdown("### 🔔 Free Notification")
+st.write("Click the button below, you will get notification in your ntfy app on your phone.")
 
-            # 1. TOP 3 COLUMNS - Today's Climate
-            st.subheader(f"📊 Today's Climate in {city} - 11 Dec 2026")
-            col1, col2, col3, col4 = st.columns(4)
-            col1.metric("Temperature", f"{today['temperature_2m']}°C")
-            col2.metric("Humidity", f"{today['relative_humidity_2m']}%")
-            col3.metric("Pressure", f"{today['pressure_msl']} hPa")
-            col4.metric("Wind Speed", f"{today['wind_speed_10m']} km/h")
+if st.button("🔔 Send Test Notification"):
+    msg = st.session_state.get('last_result', 'Test Notification from Rain Predictor!')
+    requests.post(
+        "https://ntfy.sh/rain-predictor-sounduu",
+        data=f"Test: {msg}".encode('utf-8'),
+        headers={"Title": "Rain Predictor Test"}
+    )
+    st.success("✅ Notification Sent! Check your phone!")
 
-            # 2. Comparison - Today vs Previous Year
-            st.subheader("📅 Today vs Previous Year Comparison")
-            comp_col1, comp_col2 = st.columns(2)
-            comp_col1.info(f"**Today (2026):** Temp {today['temperature_2m']}°C, Humidity {today['relative_humidity_2m']}%")
-            comp_col2.warning(f"**Previous Year Same Day (2025):** Rain {prev_rain_mm} mm - {'Yes, It Rained' if prev_rain_val==1 else 'No Rain'}")
+st.write("Automatic notification will come every 1 hour.")
 
-            # 3. Final Prediction Box
-            st.subheader("🎯 Final Prediction")
-            if pred == 1:
-                st.success(f"### YES! It Will Rain Tomorrow in {city} 🌧️\n**Probability: {prob:.1f}%**\nSuggestion: Take Umbrella!")
-            else:
-                st.info(f"### NO Rain Tomorrow in {city} ☀️\n**Rain Probability: {prob:.1f}% Only**\nSuggestion: No Need For Umbrella.")
+# --- BROWSER NOTIFICATION ---
+st.markdown("### 🔔 Turn On Browser Notification")
+components.html("""
+<button onclick="askNotify()" style="background-color:#4CAF50;color:white;padding:12px 20px;border:none;border-radius:10px;font-size:16px;">🔔 Turn On Browser Notification</button>
+<p id="msg"></p>
+<script>
+function askNotify(){
+  Notification.requestPermission().then(function(permission){
+    if (permission === "granted") {
+      new Notification("Rain Predictor ✅", { body: "Notification is ON!" });
+      document.getElementById("msg").innerHTML = "✅ Notification is ON!";
+    }
+  });
+}
+</script>
+""", height=120)
 
-            # 4. Graph - Last 30 Days Rain
-            st.subheader("📈 Last 30 Days Rainfall Pattern")
-            last_30 = df.tail(30)
-            fig = px.bar(last_30, x='date', y='rain_mm', title=f"Rainfall in {city} - Last 30 Days", color='rain_mm', color_continuous_scale='Blues')
-            st.plotly_chart(fig, use_container_width=True)
-
-            st.write(f"**Model Accuracy:** {acc:.2f}% | **Training Records:** {len(df)} days")
-
-else:
-    st.info("👈 Select your city from left side and click PREDICT button to see prototype working.")
-    st.image("https://cdn-icons-png.flaticon.com/512/1163/1163624.png", width=200)
+st.markdown("---")
+st.write("🌧️ Rain Predictor | For All Cities")
